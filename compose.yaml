@@ -1,0 +1,71 @@
+x-app: &app
+  build: .
+  init: true
+  depends_on:
+    db:
+      condition: service_healthy
+  stop_grace_period: 15s
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    interval: 15s
+    timeout: 3s
+    retries: 3
+
+services:
+  wallet:
+    <<: *app
+    command: ["node", "--enable-source-maps", "dist/apps/wallet/main.js"]
+    environment:
+      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
+      SERVICE_NAME: wallet
+      PORT: "3000"
+      LOG_DESTINATION: stdout
+    ports:
+      - "127.0.0.1:3000:3000"
+  deposit:
+    <<: *app
+    command: ["node", "--enable-source-maps", "dist/apps/deposit/main.js"]
+    environment:
+      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
+      SERVICE_NAME: deposit
+      PORT: "3000"
+      LOG_DESTINATION: stdout
+    ports:
+      - "127.0.0.1:3002:3000"
+  withdrawal:
+    <<: *app
+    command: ["node", "--enable-source-maps", "dist/apps/withdrawal/main.js"]
+    environment:
+      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
+      SERVICE_NAME: withdrawal
+      PORT: "3000"
+      LOG_DESTINATION: stdout
+    ports:
+      - "127.0.0.1:3003:3000"
+  transfer:
+    <<: *app
+    command: ["node", "--enable-source-maps", "dist/apps/transfer/main.js"]
+    environment:
+      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
+      SERVICE_NAME: transfer
+      PORT: "3000"
+      LOG_DESTINATION: stdout
+    ports:
+      - "127.0.0.1:3004:3000"
+  db:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: wallet
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: local_wallet
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:
