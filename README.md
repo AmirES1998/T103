@@ -1,49 +1,77 @@
-# سرویس کیف پول همتاپی
+# سرویس کیف پول همتاپی (T-103)
 
-اسکلت اجرایی NestJS با Fastify، TypeScript و PostgreSQL برای پروژهٔ T-103. طراحی مرزهای دامنه، مدل داده، چرخهٔ واریز و برداشت و تصمیم‌های هم‌زمانی در [سند معماری](docs/architecture.md) آمده است.
+سرویس کیف پول و دفتر کل دوتایی با **NestJS (Fastify)**، **TypeScript** و **PostgreSQL** برای پروژهٔ `T-103`. طراحی مرزهای دامنه، مدل داده، چرخهٔ واریز و برداشت و تصمیم‌های هم‌زمانی در [سند معماری](docs/architecture.md) و قرارداد API در [OpenAPI](docs/openapi.yaml) آمده است.
 
-## اجرای محلی
+## اجرای کامل با Docker Compose (شامل شبیه‌ساز)
 
-با Node.js 22.9 یا جدیدتر از شاخهٔ 22 اجرا کنید.
+ابتدا ایمیج شبیه‌ساز را از پوشهٔ `t103-simulator/` در Docker بارگذاری کنید:
+
+```sh
+tar -cf - -C t103-simulator . | docker load
+```
+
+سپس کل سیستم (`app` روی پورت `3000`، `simulator` روی `8080` و `db` روی `5432`) را بالا بیاورید:
+
+```sh
+docker compose up --build
+```
+
+برای اجرای شبیه‌ساز در حالت `hostile`:
+
+```sh
+SIM_CHAOS=hostile SIM_TIME_SCALE=10 docker compose up --build
+```
+
+Migrationهای PostgreSQL ([migrations/001_init.sql](migrations/001_init.sql)) هنگام راه‌اندازی اپلیکیشن به صورت خودکار و با قفل `pg_advisory_xact_lock` اجرا می‌شوند.
+
+## اجرای محلی (توسعه)
+
+با Node.js 22.9 یا جدیدتر اجرا کنید:
 
 ```sh
 npm ci
 cp .env.example .env
-docker compose up -d db
+docker compose up -d db simulator
 npm run dev
 ```
 
-هر سرویس نقطهٔ ورود و پورت پیش‌فرض خودش را دارد و همان کد مشترک را بالا می‌آورد:
+برای بررسی تایپ، بیلد و اجرای نسخهٔ کامپایل‌شده:
 
 ```sh
-npm run dev:wallet      # 3000
-npm run dev:deposit     # 3002
-npm run dev:withdrawal  # 3003
-npm run dev:transfer    # 3004
-```
-
-نمونهٔ متغیرهای هر سرویس در `apps/<service>/.env.example` است. `npm run dev` فایل `.env` ریشه را برای wallet می‌خواند.
-
-برای بررسی، ساخت و اجرای نسخهٔ کامپایل‌شده:
-
-```sh
-npm test
+npm run typecheck
 npm run build
-node --env-file=.env dist/apps/wallet/main.js
+npm start
 ```
 
-`npm run start:deposit` و اسکریپت‌های همنام withdrawal و transfer فرایند کامپایل‌شدهٔ همان سرویس را اجرا می‌کنند. حالت توسعه فایل اختیاری env را می‌خواند. در اجرای production متغیرها از محیط فرایند خوانده می‌شوند. نمونهٔ تنظیمات شامل نام سرویس، آدرس bind، پورت، سطح لاگ، مقصد لاگ و مهلت shutdown است. کانتینر با کاربر node اجرا می‌شود و لاگ را روی stdout می‌نویسد. نام کاربری و رمز نمونهٔ Compose مخصوص توسعهٔ محلی است. `docker compose up --build` هر چهار سرویس و PostgreSQL را بالا می‌آورد؛ داخل کانتینر پورت ۳۰۰۰ است و روی میزبان به ۳۰۰۰، ۳۰۰۲، ۳۰۰۳ و ۳۰۰۴ نگاشت می‌شود.
+## اجرای تست‌ها
+
+```sh
+# تست‌های واحد
+npm test
+
+# تست‌های واحد + تست یکپارچگی و هم‌زمانی ۱۰۰ برداشت روی PostgreSQL واقعی
+TEST_DATABASE_URL=postgresql://wallet:local_wallet@127.0.0.1:5432/wallet npm test
+```
+
+## ساختار پروژه و مستندات
+
+- `src/main.ts` و `src/platform/boot.ts`: نقطهٔ ورود واحد و راه‌اندازی ماژول‌ها، Worker و graceful shutdown.
+- `src/app.ts`: اتصال NestJS/Fastify، `rawBody` برای بررسی امضای Webhook، لاگ درخواست، و پاکت خطا.
+- `src/platform/database.ts` و `migrations/`: Pool، `withTransaction` (با `lock_timeout` و `statement_timeout`) و migrationهای نسخه‌دار.
+- `src/modules/wallet/`: دفتر کل دوتایی غیرقابل تغییر (`ledger.service.ts`)، توابع خالص مبلغ `bigint` (`money.ts`)، مانده، تاریخچهٔ Cursor-based و تعدیل دستی (`POST /internal/adjustments`).
+- `src/modules/deposits/`: ثبت واریز، دریافت لینک از PSP، callback (`POST /webhooks/psp`)، تأیید و تطبیق مبلغ.
+- `src/modules/withdrawals/`: ثبت برداشت ریالی (حداقل ۱۰۰٬۰۰۰ تومان، سقف روزانهٔ ۲۰۰ میلیون تومان بر مبنای تاریخ تهران)، رزرو اتمی، ارسال به Payout و وب‌هوک با امضای `HMAC-SHA256` (`POST /webhooks/payout`).
+- `src/modules/idempotency/`: پشتیبانی از `Idempotency-Key` روی درخواست‌های `POST`.
+- `src/modules/worker/reconcile.worker.ts`: Worker استعلامی با `FOR UPDATE SKIP LOCKED` و lease.
+- مستندات الزامی و تحلیلی در پوشهٔ `docs/`: [architecture.md](docs/architecture.md)، [incident-analysis.md](docs/incident-analysis.md)، [intentional-ambiguities.md](docs/intentional-ambiguities.md)، [provider-notes.md](docs/provider-notes.md)، [scalability-analysis.md](docs/scalability-analysis.md) و [openapi.yaml](docs/openapi.yaml).
+
+## وضعیت بخش‌های امتیازی
+
+بخش‌های امتیازی (نگهداری و برداشت `USDT` روی `TRC20`، انتقال داخلی `/transfers`، انتشار رخداد روی Message Broker و مغایرت‌گیری `/reconciliation/run`) در این نسخه پیاده‌سازی نشده‌اند. پیاده‌سازی آن‌ها روی همین زیرساخت با افزودن ردیف/فیلد کارمزد در `postJournal`، ثبت `Outbox` در همان تراکنش و جدول گزارش مغایرت‌گیری انجام می‌شود.
 
 ## قرارداد عملیاتی
 
-- `GET /health/live` زنده بودن فرایند و `GET /health/ready` آمادگی پذیرفتن درخواست را نشان می‌دهد. آمادگی با SELECT 1 روی pool واقعی PostgreSQL بررسی می‌شود و هنگام قطع دیتابیس پاسخ ۵۰۳ می‌دهد.
-- `GET /metrics` خروجی Prometheus شامل تعداد و زمان درخواست‌ها و متریک‌های فرایند را می‌دهد. در استقرار، این مسیر را فقط برای پایش داخلی در دسترس قرار دهید. برچسب route الگوی مسیر است.
-- لاگ JSON با pino نوشته می‌شود. `LOG_DESTINATION` یکی از `stdout`، `file` یا `both` است؛ پیش‌فرض `stdout` است و حالت `file` در `logs/<service>.log` می‌نویسد. هر خط `service`، `title` و در صورت خطا `code`، `category`، `requestId` و زنجیرهٔ `err.cause` دارد. رمز، توکن و شماره کارت از متن لاگ حذف می‌شوند. شناسهٔ تولیدشده در سرور در فیلد requestId لاگ و هدر x-request-id پاسخ می‌آید. لاگ تکمیل درخواست روش، الگوی مسیر، وضعیت و مدت را ثبت می‌کند.
-- پاسخ خطای HTTP پاکت مشترک است: `code` به شکل `DOMAIN.REASON`، `message`، و شیء `error` با `category`، `status`، `retryable` و `requestId`. دسته‌ها خطای اعتبارسنجی، قاعدهٔ کسب‌وکار، درخواست بیرونی، پایگاه داده و خطای زمان اجرا را از هم جدا می‌کنند. جزئیات داخلی فقط در فایل یا stdout لاگ می‌آید. health از این پاکت خارج است.
-- SIGTERM و SIGINT توقف پذیرش و تخلیهٔ درخواست‌های جاری را آغاز می‌کنند. پس از پایان مهلت تنظیم‌شده، فرایند با کد خطا خاتمه می‌یابد.
-
-## ساختار و مرحلهٔ بعد
-
-`apps/<service>/main.ts` فرایند را با `settings.ts` همان سرویس بالا می‌آورد. `src/app.ts` محل اتصال وابستگی‌هاست. `src/shared/log` و `src/shared/errors` لاگ و قرارداد خطا را برای همهٔ سرویس‌ها نگه می‌دارند. `src/platform` پیکربندی، راه‌اندازی، پایش و اتصال خطا به Fastify است. `src/modules/health` یک ماژول HTTP کامل و `src/modules/wallet` شامل توابع خالص مبلغ است. ورودی مبلغ حداکثر ۳۸ رقم دارد. `defineErrors(domain, defs)` کاتالوگ خطای هر سرویس را به همان شکل `DOMAIN.REASON` اضافه می‌کند. `callExternal(service, fn)` و `withDb(operation, fn)` خطای مرز شبکه و پایگاه داده را با `cause` اصلی نگه می‌دارند.
-
-مرحلهٔ بعد پیاده‌سازی migration و ثبت سند متوازن در یک تراکنش PostgreSQL است. سپس use caseهای تعدیل، واریز و برداشت به آن متصل می‌شوند. APIهای مالی، worker، احراز هویت عملیات، شبیه‌ساز و تست‌های مالی با دیتابیس واقعی در این نسخه پیاده نشده‌اند. تست‌های فعلی قرارداد زیرساخت و دقت مبلغ را بررسی می‌کنند.
+- `GET /health/live` زنده بودن فرایند و `GET /health/ready` آمادگی سرویس (با `SELECT 1` روی PostgreSQL) را برمی‌گرداند.
+- `GET /metrics` متریک‌های Prometheus را ارائه می‌دهد.
+- لاگ JSON با `pino` و حذف فیلدهای حساس (`token`، `secret` و ...) نوشته می‌شود.
+- خطاهای دامنه با کدهای استاندارد پیوست «الف» (`INSUFFICIENT_FUNDS`، `DAILY_LIMIT_EXCEEDED`، `BELOW_MINIMUM`، `INVALID_DESTINATION`، `IDEMPOTENCY_KEY_REUSED`، `IDEMPOTENCY_IN_PROGRESS`) برگردانده می‌شوند.

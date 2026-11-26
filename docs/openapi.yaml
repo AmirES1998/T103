@@ -1,0 +1,231 @@
+openapi: 3.0.3
+info:
+  title: HamtaPay Wallet & Ledger Service (T-103)
+  version: 0.1.0
+  description: Mandatory API contract for Wallet, Ledger, Deposits, Withdrawals, Operations, Webhooks, and Observability.
+servers:
+  - url: http://127.0.0.1:3000
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: INSUFFICIENT_FUNDS
+        message:
+          type: string
+paths:
+  /deposits:
+    post:
+      summary: Create an IRT deposit order
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, amount]
+              properties:
+                userId: { type: string, example: "user-1" }
+                amount: { type: string, example: "500000" }
+      responses:
+        "201":
+          description: Deposit created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  depositId: { type: string, format: uuid }
+                  status: { type: string, example: AWAITING_PAYMENT }
+                  paymentUrl: { type: string }
+        "400": { description: Validation error, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: Idempotency key in progress, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "422": { description: Business or idempotency rule error, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /deposits/{id}:
+    get:
+      summary: Get deposit status
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deposit status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  depositId: { type: string, format: uuid }
+                  status: { type: string, enum: [CREATED, AWAITING_PAYMENT, VERIFYING, SUCCEEDED, FAILED, NEEDS_REVIEW] }
+        "404": { description: Not found }
+  /withdrawals:
+    post:
+      summary: Create an IRT withdrawal request
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, currency, amount, destination]
+              properties:
+                userId: { type: string, example: "user-1" }
+                currency: { type: string, enum: [IRT] }
+                amount: { type: string, example: "150000" }
+                destination: { type: string, example: "IR120120000000001234567890" }
+      responses:
+        "201":
+          description: Withdrawal created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  withdrawalId: { type: string, format: uuid }
+                  status: { type: string, example: PENDING }
+        "400": { description: Invalid destination/amount, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: Idempotency key in progress, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "422": { description: Insufficient funds, daily limit exceeded, below minimum, or idempotency key reused, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /withdrawals/{id}:
+    get:
+      summary: Get withdrawal status
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Withdrawal status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  withdrawalId: { type: string, format: uuid }
+                  status: { type: string, enum: [RESERVED, SUBMITTING, PENDING, SUCCEEDED, FAILED, NEEDS_REVIEW] }
+        "404": { description: Not found }
+  /wallets/{userId}:
+    get:
+      summary: Get wallet balances (auto-created on first use)
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Wallet balances
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: string }
+                  balances:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string, enum: [IRT] }
+                        available: { type: string }
+                        reserved: { type: string }
+  /wallets/{userId}/ledger:
+    get:
+      summary: Get paginated ledger entries
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated ledger items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                  nextCursor:
+                    type: string
+                    nullable: true
+  /internal/adjustments:
+    post:
+      summary: Manual positive balance adjustment by operations
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, currency, amount, reason]
+              properties:
+                userId: { type: string }
+                currency: { type: string, enum: [IRT] }
+                amount: { type: string }
+                reason: { type: string }
+      responses:
+        "201":
+          description: Adjustment posted
+  /webhooks/psp:
+    post:
+      summary: PSP payment callback trigger
+      responses:
+        "200": { description: Callback processed }
+  /webhooks/payout:
+    post:
+      summary: Payout status webhook (HMAC-SHA256 signed via X-Signature)
+      parameters:
+        - in: header
+          name: X-Signature
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Webhook processed }
+        "401": { description: Invalid signature }
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        "200": { description: Alive }
+  /health/ready:
+    get:
+      summary: Readiness probe (PostgreSQL SELECT 1)
+      responses:
+        "200": { description: Ready }
+        "503": { description: Unavailable }
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      responses:
+        "200": { description: Prometheus text format }
