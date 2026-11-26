@@ -10,7 +10,7 @@ import { createLogger } from '../dist/src/shared/log/logger.js';
 
 test('domain, database, external and runtime errors keep a stable code', async () => {
   const business = toAppError(new DomainError('INSUFFICIENT_FUNDS'));
-  assert.equal(business.code, 'WALLET.INSUFFICIENT_FUNDS');
+  assert.equal(business.code, 'INSUFFICIENT_FUNDS');
   assert.equal(business.category, 'BUSINESS_RULE');
   assert.equal(business.statusCode, 422);
 

@@ -43,7 +43,7 @@ test('HTTP lifecycle, global errors, correlation and bounded metric labels', asy
   assert.equal((await app.inject('/health/ready')).statusCode, 200);
   const known = await app.inject('/example/sensitive-user');
   assert.equal(known.statusCode, 422);
-  assert.equal(known.json().code, 'WALLET.INSUFFICIENT_FUNDS');
+  assert.equal(known.json().code, 'INSUFFICIENT_FUNDS');
   assert.equal(known.json().error.category, 'BUSINESS_RULE');
   assert.equal(known.json().success, false);
   assert.equal((await app.inject('/unknown-private-url')).statusCode, 404);

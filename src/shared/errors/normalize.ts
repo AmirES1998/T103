@@ -24,6 +24,11 @@ const domainFailures = {
   BELOW_MINIMUM: [422, 'BUSINESS_RULE', 'مبلغ از حداقل مجاز کمتر است'],
   IDEMPOTENCY_KEY_REUSED: [422, 'BUSINESS_RULE', 'این کلید قبلاً برای درخواست دیگری استفاده شده است'],
   IDEMPOTENCY_IN_PROGRESS: [409, 'CONFLICT', 'این درخواست در حال پردازش است'],
+  IDEMPOTENCY_KEY_REQUIRED: [400, 'VALIDATION', 'هدر Idempotency-Key الزامی است'],
+  UNSUPPORTED_CURRENCY: [400, 'VALIDATION', 'ارز پشتیبانی نمی‌شود'],
+  INVALID_REASON: [400, 'VALIDATION', 'دلیل عملیات الزامی است'],
+  INVALID_SIGNATURE: [401, 'AUTHENTICATION', 'امضای درخواست نامعتبر است'],
+  NOT_FOUND: [404, 'NOT_FOUND', 'مورد درخواستی یافت نشد'],
 } as const satisfies Record<DomainErrorCode, readonly [number, ErrorCategory, string]>;
 
 function isRecord(value: unknown): value is RecordError {
@@ -51,7 +56,7 @@ export function toAppError(err: unknown, options?: NormalizeOptions): AppError {
   if (err instanceof AppError) return err;
   if (err instanceof DomainError) {
     const [statusCode, category, message] = domainFailures[err.code];
-    return new AppError({ code: `WALLET.${err.code}`, category, statusCode, message, cause: err, expose: true });
+    return new AppError({ code: err.code, category, statusCode, message, cause: err, expose: true });
   }
   if (!isRecord(err)) return fallback(err, options);
 
