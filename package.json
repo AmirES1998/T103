@@ -7,18 +7,10 @@
     "node": ">=22.9.0"
   },
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=.env --import tsx apps/wallet/main.ts",
-    "dev:wallet": "node --watch --env-file-if-exists=apps/wallet/.env --import tsx apps/wallet/main.ts",
-    "dev:deposit": "node --watch --env-file-if-exists=apps/deposit/.env --import tsx apps/deposit/main.ts",
-    "dev:withdrawal": "node --watch --env-file-if-exists=apps/withdrawal/.env --import tsx apps/withdrawal/main.ts",
-    "dev:transfer": "node --watch --env-file-if-exists=apps/transfer/.env --import tsx apps/transfer/main.ts",
+    "dev": "node --watch --env-file-if-exists=.env --import tsx src/main.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "start": "node dist/apps/wallet/main.js",
-    "start:wallet": "node dist/apps/wallet/main.js",
-    "start:deposit": "node dist/apps/deposit/main.js",
-    "start:withdrawal": "node dist/apps/withdrawal/main.js",
-    "start:transfer": "node dist/apps/transfer/main.js",
+    "start": "node dist/src/main.js",
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {

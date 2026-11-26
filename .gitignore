@@ -5,3 +5,5 @@ logs/
 .env.*
 !.env.example
 *.log
+t103-simulator/
+t103-simulator.tar.gz

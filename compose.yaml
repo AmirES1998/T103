@@ -1,57 +1,43 @@
-x-app: &app
-  build: .
-  init: true
-  depends_on:
-    db:
-      condition: service_healthy
-  stop_grace_period: 15s
-  healthcheck:
-    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-    interval: 15s
-    timeout: 3s
-    retries: 3
-
 services:
-  wallet:
-    <<: *app
-    command: ["node", "--enable-source-maps", "dist/apps/wallet/main.js"]
+  app:
+    build: .
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+      simulator:
+        condition: service_started
+    stop_grace_period: 15s
     environment:
       DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
       SERVICE_NAME: wallet
+      HOST: 0.0.0.0
       PORT: "3000"
       LOG_DESTINATION: stdout
+      SIMULATOR_URL: http://simulator:8080
+      PUBLIC_BASE_URL: http://app:3000
+      WEBHOOK_SECRET: hamtapay-sim-secret
+      PSP_AMOUNT_UNIT: IRR
+      WORKER_ENABLED: "true"
     ports:
       - "127.0.0.1:3000:3000"
-  deposit:
-    <<: *app
-    command: ["node", "--enable-source-maps", "dist/apps/deposit/main.js"]
-    environment:
-      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
-      SERVICE_NAME: deposit
-      PORT: "3000"
-      LOG_DESTINATION: stdout
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  simulator:
+    image: hamtapay/t103-simulator:1.0
     ports:
-      - "127.0.0.1:3002:3000"
-  withdrawal:
-    <<: *app
-    command: ["node", "--enable-source-maps", "dist/apps/withdrawal/main.js"]
+      - "127.0.0.1:8080:8080"
     environment:
-      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
-      SERVICE_NAME: withdrawal
-      PORT: "3000"
-      LOG_DESTINATION: stdout
-    ports:
-      - "127.0.0.1:3003:3000"
-  transfer:
-    <<: *app
-    command: ["node", "--enable-source-maps", "dist/apps/transfer/main.js"]
-    environment:
-      DATABASE_URL: postgresql://wallet:local_wallet@db:5432/wallet
-      SERVICE_NAME: transfer
-      PORT: "3000"
-      LOG_DESTINATION: stdout
-    ports:
-      - "127.0.0.1:3004:3000"
+      SIM_CHAOS: ${SIM_CHAOS:-default}
+      SIM_TIME_SCALE: ${SIM_TIME_SCALE:-1}
+      SIM_PUBLIC_URL: http://simulator:8080
+      PAYOUT_WEBHOOK_URL: http://app:3000/webhooks/payout
+      WEBHOOK_SECRET: hamtapay-sim-secret
+
   db:
     image: postgres:16-bookworm
     environment:
@@ -59,7 +45,7 @@ services:
       POSTGRES_USER: wallet
       POSTGRES_PASSWORD: local_wallet
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -67,5 +53,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
 volumes:
   pgdata:

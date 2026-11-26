@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { Module, type Type } from '@nestjs/common';
+import { Module, type Provider, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { LogController, type FastifyInstance } from 'fastify';
@@ -20,7 +20,8 @@ export async function buildApp(
   config: ReturnType<typeof loadConfig>,
   checkDatabase: () => Promise<boolean>,
   controllers: Type[] = [],
-  logger?: AppLoggerBundle
+  logger?: AppLoggerBundle,
+  providers: Provider[] = [],
 ) {
   const logs = logger ?? createLogger({ level: config.level, service: config.service, destination: config.logDestination });
   const adapter = new FastifyAdapter({
@@ -31,12 +32,15 @@ export async function buildApp(
     requestTimeout: 30000,
   });
   const http: FastifyInstance = adapter.getInstance();
+
   let draining = false;
   const app = await NestFactory.create<NestFastifyApplication>({
     module: AppModule,
     imports: [HealthModule.register(async () => !draining && await checkDatabase())],
-    controllers
-  }, adapter, { logger: false, abortOnError: false });
+    controllers,
+    providers,
+  }, adapter, { logger: false, abortOnError: false, rawBody: true });
+
   http.get('/', async () => ({ service: config.service }));
   http.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -58,7 +62,7 @@ export async function buildApp(
         statusCode,
         durationMs: reply.elapsedTime,
         requestId: request.id,
-      }
+      },
     );
   });
   app.useGlobalFilters({ catch: (error, host) => handleException(error, host, logs.app) });
